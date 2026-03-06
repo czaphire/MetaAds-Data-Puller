@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Facebook Ads Data Puller</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f0f2f5;
+      color: #1c1e21;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #1877f2;
+      color: #fff;
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    }
+    header svg { flex-shrink: 0; }
+    header h1 { font-size: 1.3rem; font-weight: 700; }
+    header span { font-size: .85rem; opacity: .8; }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 28px 20px; }
+
+    /* ── Upload card ─────────────────────── */
+    .upload-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 36px;
+      text-align: center;
+      border: 2px dashed #b0bec5;
+      transition: border-color .2s, background .2s;
+      cursor: pointer;
+      position: relative;
+    }
+    .upload-card.drag-over { border-color: #1877f2; background: #e8f0fe; }
+    .upload-card input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .upload-icon { font-size: 3rem; margin-bottom: 12px; }
+    .upload-card h2 { font-size: 1.1rem; margin-bottom: 6px; }
+    .upload-card p { font-size: .875rem; color: #65676b; }
+    .upload-card .formats {
+      margin-top: 14px;
+      display: inline-flex; gap: 8px;
+    }
+    .badge {
+      background: #e7f3ff; color: #1877f2;
+      font-size: .75rem; font-weight: 600;
+      padding: 3px 10px; border-radius: 20px;
+    }
+
+    /* ── Preset section ──────────────────── */
+    .preset-section {
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      margin-top: 20px;
+    }
+    .preset-section h3 {
+      font-size: 1rem; font-weight: 700; margin-bottom: 16px;
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .preset-card {
+      border: 2.5px solid transparent;
+      border-radius: 14px;
+      padding: 18px 20px;
+      cursor: pointer;
+      transition: transform .15s, box-shadow .15s, border-color .15s;
+      position: relative;
+      user-select: none;
+    }
+    .preset-card:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,0,0,.1); }
+    .preset-card.active { border-color: currentColor; box-shadow: 0 0 0 3px rgba(0,0,0,.06); }
+
+    /* Mint */
+    .preset-mint {
+      background: linear-gradient(135deg, #e8faf3 0%, #d0f4e4 100%);
+      color: #1a7a4a;
+    }
+    .preset-mint.active { border-color: #27ae72; }
+    .preset-mint .preset-icon { font-size: 1.8rem; margin-bottom: 8px; }
+    .preset-mint .preset-name { font-size: 1rem; font-weight: 800; }
+    .preset-mint .preset-desc { font-size: .75rem; opacity: .75; margin-top: 4px; }
+    .preset-mint .preset-cols { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .preset-mint .col-pill {
+      background: rgba(39,174,96,.15); color: #1a7a4a;
+      font-size: .68rem; font-weight: 600;
+      padding: 2px 8px; border-radius: 12px;
+    }
+    .preset-mint .check-badge {
+      position: absolute; top: 12px; right: 12px;
+      background: #27ae72; color: #fff;
+      font-size: .7rem; font-weight: 700;
+      width: 20px; height: 20px; border-radius: 50%;
+      display: none; align-items: center; justify-content: center;
+    }
+    .preset-mint.active .check-badge { display: flex; }
+
+    /* PineApple */
+    .preset-pineapple {
+      background: linear-gradient(135deg, #fffbe6 0%, #fff0b3 100%);
+      color: #7a5a00;
+    }
+    .preset-pineapple.active { border-color: #f0b429; }
+    .preset-pineapple .preset-icon { font-size: 1.8rem; margin-bottom: 8px; }
+    .preset-pineapple .preset-name { font-size: 1rem; font-weight: 800; }
+    .preset-pineapple .preset-desc { font-size: .75rem; opacity: .75; margin-top: 4px; }
+    .preset-pineapple .preset-cols { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .preset-pineapple .col-pill {
+      background: rgba(240,180,41,.2); color: #7a5a00;
+      font-size: .68rem; font-weight: 600;
+      padding: 2px 8px; border-radius: 12px;
+    }
+    .preset-pineapple .check-badge {
+      position: absolute; top: 12px; right: 12px;
+      background: #f0b429; color: #fff;
+      font-size: .7rem; font-weight: 700;
+      width: 20px; height: 20px; border-radius: 50%;
+      display: none; align-items: center; justify-content: center;
+    }
+    .preset-pineapple.active .check-badge { display: flex; }
+
+    /* Custom (no preset) */
+    .preset-custom {
+      background: #f7f8fa;
+      color: #65676b;
+      border: 2.5px dashed #d0d3d9;
+    }
+    .preset-custom.active { border-color: #1877f2; background: #e8f0fe; color: #1877f2; }
+    .preset-custom .preset-icon { font-size: 1.8rem; margin-bottom: 8px; }
+    .preset-custom .preset-name { font-size: 1rem; font-weight: 800; }
+    .preset-custom .preset-desc { font-size: .75rem; opacity: .75; margin-top: 4px; }
+    .preset-custom .check-badge {
+      position: absolute; top: 12px; right: 12px;
+      background: #1877f2; color: #fff;
+      font-size: .7rem; font-weight: 700;
+      width: 20px; height: 20px; border-radius: 50%;
+      display: none; align-items: center; justify-content: center;
+    }
+    .preset-custom.active .check-badge { display: flex; }
+
+    /* ── Column config ───────────────────── */
+    .config-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      margin-top: 20px;
+    }
+    .config-card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .config-card-header h3 { font-size: 1rem; font-weight: 700; }
+    .active-preset-label {
+      font-size: .78rem; font-weight: 600;
+      padding: 3px 10px; border-radius: 12px;
+    }
+    .active-preset-label.mint { background: #d0f4e4; color: #1a7a4a; }
+    .active-preset-label.pineapple { background: #fff0b3; color: #7a5a00; }
+    .active-preset-label.custom { background: #e7f3ff; color: #1877f2; }
+
+    .col-list {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin-bottom: 16px;
+    }
+    .col-tag {
+      display: flex; align-items: center; gap: 6px;
+      border-radius: 20px;
+      padding: 5px 12px; font-size: .8rem; font-weight: 600;
+      transition: background .15s;
+    }
+    /* tag colours follow active preset */
+    .col-tag.mint    { background: #d0f4e4; color: #1a7a4a; }
+    .col-tag.mint button { color: #1a7a4a; }
+    .col-tag.pineapple { background: #fff0b3; color: #7a5a00; }
+    .col-tag.pineapple button { color: #7a5a00; }
+    .col-tag.custom  { background: #e7f3ff; color: #1877f2; }
+    .col-tag.custom button { color: #1877f2; }
+    .col-tag button {
+      background: none; border: none; cursor: pointer;
+      font-size: .9rem; line-height: 1; padding: 0;
+    }
+    .col-tag button:hover { color: #d93025 !important; }
+
+    .add-col-row { display: flex; gap: 8px; }
+    .add-col-row input {
+      flex: 1; padding: 8px 12px; border: 1px solid #ddd; border-radius: 8px;
+      font-size: .875rem;
+    }
+    .add-col-row input:focus { outline: none; border-color: #1877f2; }
+
+    .btn {
+      padding: 8px 18px; border-radius: 8px; border: none;
+      cursor: pointer; font-size: .875rem; font-weight: 600;
+      transition: background .15s;
+    }
+    .btn-primary   { background: #1877f2; color: #fff; }
+    .btn-primary:hover   { background: #166fe5; }
+    .btn-secondary { background: #e4e6eb; color: #1c1e21; }
+    .btn-secondary:hover { background: #d8dadf; }
+    .btn-success   { background: #42b883; color: #fff; }
+    .btn-success:hover   { background: #369f72; }
+
+    /* ── Status bar ─────────────────────── */
+    .status-bar {
+      display: none;
+      align-items: center; gap: 10px;
+      background: #fff; border-radius: 10px;
+      padding: 14px 20px; margin-top: 20px;
+      font-size: .875rem;
+    }
+    .status-bar.show { display: flex; }
+    .spinner {
+      width: 18px; height: 18px;
+      border: 3px solid #e4e6eb;
+      border-top-color: #1877f2;
+      border-radius: 50%;
+      animation: spin .6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Missing columns ─────────────────── */
+    .missing-alert {
+      display: none;
+      background: #fff3cd; border: 1px solid #ffc107;
+      border-radius: 10px; padding: 14px 18px; margin-top: 16px;
+      font-size: .875rem;
+    }
+    .missing-alert.show { display: block; }
+    .missing-alert strong { color: #856404; }
+
+    /* ── Table section ──────────────────── */
+    .table-section {
+      display: none;
+      background: #fff;
+      border-radius: 12px;
+      margin-top: 20px;
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0,0,0,.08);
+    }
+    .table-section.show { display: block; }
+
+    .table-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px; border-bottom: 1px solid #e4e6eb;
+      flex-wrap: wrap; gap: 10px;
+    }
+    .table-toolbar .info { font-size: .875rem; color: #65676b; }
+    .table-toolbar .info strong { color: #1c1e21; }
+    .export-btns { display: flex; gap: 8px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    thead tr { background: #f0f2f5; }
+    th {
+      text-align: left; padding: 11px 14px;
+      font-weight: 700; font-size: .78rem; text-transform: uppercase;
+      letter-spacing: .04em; color: #65676b;
+      border-bottom: 2px solid #e4e6eb;
+      white-space: nowrap;
+    }
+    td { padding: 10px 14px; border-bottom: 1px solid #e4e6eb; color: #1c1e21; }
+    tr:hover td { background: #f7f9fc; }
+    tr:last-child td { border-bottom: none; }
+    .empty-cell { color: #b0bec5; font-style: italic; }
+
+    .th-missing {
+      color: #b0bec5;
+      border-bottom-style: dashed !important;
+    }
+    .th-empty-tag {
+      display: inline-block;
+      background: #f0f2f5;
+      color: #b0bec5;
+      font-size: .65rem;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 8px;
+      margin-left: 4px;
+      text-transform: lowercase;
+      letter-spacing: .02em;
+    }
+    .missing-col { background: #fafafa; }
+
+    /* ── Footer ─────────────────────────── */
+    footer {
+      text-align: center; padding: 28px 20px;
+      font-size: .78rem; color: #8a8d91;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+    <rect width="28" height="28" rx="6" fill="white" fill-opacity=".2"/>
+    <path d="M18 6h-2.5C13.6 6 12 7.6 12 9.5V12H9v3.5h3V26h4V15.5h3l.5-3.5h-3.5V9.8c0-1 .3-1.8 1.8-1.8H18V6z" fill="white"/>
+  </svg>
+  <div>
+    <h1>Facebook Ads Data Puller</h1>
+    <span>Extract specific columns from your Ads Manager export</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- Upload -->
+  <div class="upload-card" id="uploadCard">
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" />
+    <div class="upload-icon">📂</div>
+    <h2>Drop your Facebook Ads export here</h2>
+    <p>or click anywhere in this box to browse</p>
+    <div class="formats">
+      <span class="badge">XLSX</span>
+      <span class="badge">XLS</span>
+      <span class="badge">CSV</span>
+    </div>
+  </div>
+
+  <!-- Presets -->
+  <div class="preset-section">
+    <h3>📋 Choose a Preset</h3>
+    <div class="preset-grid">
+
+      <!-- Mint -->
+      <div class="preset-card preset-mint" id="preset-mint" onclick="applyPreset('mint')">
+        <div class="check-badge">✓</div>
+        <div class="preset-icon">🌿</div>
+        <div class="preset-name">Mint</div>
+        <div class="preset-desc">Standard performance view</div>
+        <div class="preset-cols" id="mint-pills"></div>
+      </div>
+
+      <!-- PineApple -->
+      <div class="preset-card preset-pineapple" id="preset-pineapple" onclick="applyPreset('pineapple')">
+        <div class="check-badge">✓</div>
+        <div class="preset-icon">🍍</div>
+        <div class="preset-name">PineApple</div>
+        <div class="preset-desc">Engagement & click analysis</div>
+        <div class="preset-cols" id="pineapple-pills"></div>
+      </div>
+
+      <!-- Custom -->
+      <div class="preset-card preset-custom" id="preset-custom" onclick="applyPreset('custom')">
+        <div class="check-badge">✓</div>
+        <div class="preset-icon">⚙️</div>
+        <div class="preset-name">Custom</div>
+        <div class="preset-desc">Build your own column set</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Column config -->
+  <div class="config-card">
+    <div class="config-card-header">
+      <h3>🎯 Columns to Extract</h3>
+      <span class="active-preset-label" id="activePresetLabel">Mint</span>
+    </div>
+    <div class="col-list" id="colList"></div>
+    <div class="add-col-row">
+      <input type="text" id="newColInput" placeholder="Add custom column name…" />
+      <button class="btn btn-primary" onclick="addColumn()">+ Add</button>
+      <button class="btn btn-secondary" onclick="resetToPreset()">Reset</button>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <div class="status-bar" id="statusBar">
+    <div class="spinner"></div>
+    <span id="statusText">Processing file…</span>
+  </div>
+
+  <!-- Missing columns alert -->
+  <div class="missing-alert" id="missingAlert"></div>
+
+  <!-- Table -->
+  <div class="table-section" id="tableSection">
+    <div class="table-toolbar">
+      <div class="info">
+        Showing <strong id="rowCount">0</strong> rows ·
+        <strong id="colCount">0</strong> columns extracted
+      </div>
+      <div class="export-btns">
+        <button class="btn btn-success" onclick="exportCSV()">⬇ Export CSV</button>
+        <button class="btn btn-primary" onclick="exportXLSX()">⬇ Export XLSX</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead id="resultHead"></thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>Facebook Ads Data Puller · Runs entirely in your browser · No data is uploaded anywhere</footer>
+
+<script>
+  /* ── Presets ──────────────────────────────────── */
+  const PRESETS = {
+    mint: {
+      label: 'Mint',
+      tagClass: 'mint',
+      columns: [
+        "Ad set name",
+        "Audience",
+        "Ad name",
+        "Cost per results",
+        "CTR (link click-through rate)"
+      ]
+    },
+    pineapple: {
+      label: 'PineApple',
+      tagClass: 'pineapple',
+      columns: [
+        "Ad set name",
+        "Audience",
+        "Ad name",
+        "Cost per results",
+        "CTR (all)"
+      ]
+    },
+    custom: {
+      label: 'Custom',
+      tagClass: 'custom',
+      columns: []   // starts empty; user builds from scratch
+    }
+  };
+
+  let activePreset = 'mint';
+  let targetColumns = [];
+  let extractedData = [];
+  let matchedHeaders = [];
+
+  /* ── Init pill previews on preset cards ──────── */
+  function buildPresetPills() {
+    ['mint', 'pineapple'].forEach(key => {
+      const el = document.getElementById(`${key}-pills`);
+      el.innerHTML = PRESETS[key].columns.map(c =>
+        `<span class="col-pill">${escHtml(c)}</span>`
+      ).join('');
+    });
+  }
+
+  /* ── Apply a preset ───────────────────────────── */
+  function applyPreset(key) {
+    activePreset = key;
+    targetColumns = [...PRESETS[key].columns];
+
+    // card active states
+    ['mint', 'pineapple', 'custom'].forEach(k => {
+      document.getElementById(`preset-${k}`).classList.toggle('active', k === key);
+    });
+
+    // label badge
+    const label = document.getElementById('activePresetLabel');
+    label.textContent = PRESETS[key].label;
+    label.className = `active-preset-label ${PRESETS[key].tagClass}`;
+
+    renderColumns();
+    hideResults();
+  }
+
+  function resetToPreset() {
+    applyPreset(activePreset);
+  }
+
+  /* ── Render column tags ───────────────────────── */
+  function renderColumns() {
+    const tc = PRESETS[activePreset].tagClass;
+    document.getElementById('colList').innerHTML = targetColumns.map((col, i) => `
+      <span class="col-tag ${tc}">
+        ${escHtml(col)}
+        <button onclick="removeColumn(${i})" title="Remove">✕</button>
+      </span>
+    `).join('');
+  }
+
+  function addColumn() {
+    const input = document.getElementById('newColInput');
+    const val = input.value.trim();
+    if (!val) return;
+    if (!targetColumns.map(c => c.toLowerCase()).includes(val.toLowerCase())) {
+      // adding a col manually → switch to custom preset marker (keep current cols)
+      if (activePreset !== 'custom') {
+        activePreset = 'custom';
+        ['mint', 'pineapple', 'custom'].forEach(k => {
+          document.getElementById(`preset-${k}`).classList.toggle('active', k === 'custom');
+        });
+        const label = document.getElementById('activePresetLabel');
+        label.textContent = 'Custom';
+        label.className = 'active-preset-label custom';
+      }
+      targetColumns.push(val);
+      renderColumns();
+    }
+    input.value = '';
+  }
+
+  function removeColumn(i) {
+    targetColumns.splice(i, 1);
+    renderColumns();
+  }
+
+  document.getElementById('newColInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addColumn();
+  });
+
+  /* ── Drag & drop ──────────────────────────────── */
+  const card = document.getElementById('uploadCard');
+  card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('drag-over'); });
+  card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+  card.addEventListener('drop', e => {
+    e.preventDefault();
+    card.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) processFile(file);
+  });
+  document.getElementById('fileInput').addEventListener('change', e => {
+    if (e.target.files[0]) processFile(e.target.files[0]);
+  });
+
+  /* ── File processing ──────────────────────────── */
+  function processFile(file) {
+    setStatus(true, `Reading "${file.name}"…`);
+    hideResults();
+    const ext = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+    if (ext === 'csv') {
+      reader.onload = e => parseCSV(e.target.result);
+      reader.readAsText(file);
+    } else {
+      reader.onload = e => parseXLSX(e.target.result);
+      reader.readAsArrayBuffer(file);
+    }
+  }
+
+  function parseCSV(text) {
+    const result = Papa.parse(text, { header: true, skipEmptyLines: true });
+    handleRows(result.data, result.meta.fields);
+  }
+
+  function parseXLSX(buffer) {
+    const wb = XLSX.read(buffer, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    const headers = rows.length ? Object.keys(rows[0]) : [];
+    handleRows(rows, headers);
+  }
+
+  /* ── Core extraction ──────────────────────────── */
+  function handleRows(rows, headers) {
+    setStatus(false);
+    const headerMap = {};
+    const missing = [];
+
+    targetColumns.forEach(target => {
+      const found = headers.find(h =>
+        h.trim().toLowerCase() === target.trim().toLowerCase()
+      );
+      if (found) headerMap[target] = found;
+      else missing.push(target);
+    });
+
+    const alert = document.getElementById('missingAlert');
+    if (missing.length) {
+      alert.innerHTML = `<strong>⚠ Column(s) not found in file:</strong> ${missing.map(m => `<em>${escHtml(m)}</em>`).join(', ')} — added as empty column(s) in the output.<br><small>Check column names match your Facebook export exactly (case-insensitive).</small>`;
+      alert.classList.add('show');
+    } else {
+      alert.classList.remove('show');
+    }
+
+    // Require at least one real matched column before rendering
+    const anyMatched = targetColumns.some(c => headerMap[c]);
+    if (!anyMatched) return;
+
+    // Always use ALL target columns — missing ones get empty values
+    matchedHeaders = [...targetColumns];
+
+    extractedData = rows.map(row => {
+      const out = {};
+      targetColumns.forEach(col => {
+        out[col] = headerMap[col] ? (row[headerMap[col]] ?? '') : '';
+      });
+      return out;
+    });
+
+    renderTable(extractedData, targetColumns, missing);
+  }
+
+  /* ── Table rendering ──────────────────────────── */
+  function renderTable(data, cols, missingCols = []) {
+    const missingSet = new Set(missingCols.map(c => c.toLowerCase()));
+
+    document.getElementById('rowCount').textContent = data.length;
+    document.getElementById('colCount').textContent = cols.length;
+
+    document.getElementById('resultHead').innerHTML =
+      `<tr>${cols.map(c => {
+        const isMissing = missingSet.has(c.toLowerCase());
+        return isMissing
+          ? `<th class="th-missing">${escHtml(c)} <span class="th-empty-tag">empty</span></th>`
+          : `<th>${escHtml(c)}</th>`;
+      }).join('')}</tr>`;
+
+    document.getElementById('resultBody').innerHTML = data.map(row =>
+      `<tr>${cols.map(c => {
+        const isMissing = missingSet.has(c.toLowerCase());
+        const val = String(row[c] ?? '');
+        if (isMissing) return `<td class="empty-cell missing-col">—</td>`;
+        return val ? `<td>${escHtml(val)}</td>` : `<td class="empty-cell">—</td>`;
+      }).join('')}</tr>`
+    ).join('');
+
+    document.getElementById('tableSection').classList.add('show');
+  }
+
+  /* ── Export ───────────────────────────────────── */
+  function exportCSV() {
+    if (!extractedData.length) return;
+    const csv = Papa.unparse({ fields: matchedHeaders, data: extractedData.map(r => matchedHeaders.map(c => r[c])) });
+    const preset = PRESETS[activePreset].label.toLowerCase();
+    download(csv, `fb_ads_${preset}.csv`, 'text/csv');
+  }
+
+  function exportXLSX() {
+    if (!extractedData.length) return;
+    const rows = [matchedHeaders, ...extractedData.map(r => matchedHeaders.map(c => r[c]))];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Extracted');
+    const preset = PRESETS[activePreset].label.toLowerCase();
+    XLSX.writeFile(wb, `fb_ads_${preset}.xlsx`);
+  }
+
+  function download(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  /* ── Helpers ──────────────────────────────────── */
+  function setStatus(show, text = '') {
+    document.getElementById('statusText').textContent = text;
+    document.getElementById('statusBar').classList.toggle('show', show);
+  }
+  function hideResults() {
+    document.getElementById('tableSection').classList.remove('show');
+    document.getElementById('missingAlert').classList.remove('show');
+  }
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /* ── Boot ─────────────────────────────────────── */
+  buildPresetPills();
+  applyPreset('mint');   // default to Mint on load
+</script>
+</body>
+</html>
