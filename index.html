@@ -296,6 +296,75 @@
     }
     .missing-col { background: #fafafa; }
 
+    /* ── Client filter card ──────────────── */
+    .client-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      margin-top: 20px;
+    }
+    .client-card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .client-card-header h3 { font-size: 1rem; font-weight: 700; }
+    .client-clear-btn {
+      background: none; border: none; cursor: pointer;
+      font-size: .8rem; font-weight: 600; color: #65676b;
+      padding: 4px 10px; border-radius: 8px;
+      transition: background .15s, color .15s;
+      display: none;
+    }
+    .client-clear-btn:hover { background: #f0f2f5; color: #d93025; }
+    .client-clear-btn.show { display: inline-block; }
+
+    .client-row {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .client-select {
+      flex: 1; min-width: 200px;
+      padding: 10px 14px;
+      border: 1.5px solid #ddd; border-radius: 10px;
+      font-size: .875rem; font-family: inherit;
+      background: #f7f8fa; color: #1c1e21;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2365676b' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 14px center;
+      padding-right: 36px;
+      transition: border-color .15s;
+    }
+    .client-select:focus { outline: none; border-color: #1877f2; }
+
+    .client-audience-pill {
+      display: none;
+      align-items: center; gap: 8px;
+      background: #f0f2f5; border-radius: 10px;
+      padding: 8px 14px;
+      font-size: .82rem;
+    }
+    .client-audience-pill.show { display: flex; }
+    .client-audience-pill .pill-label {
+      font-size: .7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .05em; color: #65676b;
+    }
+    .client-audience-pill .pill-value {
+      font-weight: 600; color: #1c1e21;
+    }
+    .client-audience-pill .pill-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #1877f2; flex-shrink: 0;
+    }
+    .filter-active-badge {
+      display: none;
+      background: #e7f3ff; color: #1877f2;
+      font-size: .72rem; font-weight: 700;
+      padding: 2px 8px; border-radius: 10px;
+      margin-left: 6px;
+    }
+    .filter-active-badge.show { display: inline-block; }
+
     /* ── Footer ─────────────────────────── */
     footer {
       text-align: center; padding: 28px 20px;
@@ -365,6 +434,26 @@
     </div>
   </div>
 
+  <!-- Client Audience Filter -->
+  <div class="client-card">
+    <div class="client-card-header">
+      <h3>👥 Client Audience Filter
+        <span class="filter-active-badge" id="filterActiveBadge">Filtered</span>
+      </h3>
+      <button class="client-clear-btn" id="clientClearBtn" onclick="clearClientFilter()">✕ Show all</button>
+    </div>
+    <div class="client-row">
+      <select class="client-select" id="clientSelect" onchange="applyClientFilter()">
+        <option value="">— Select a client to filter —</option>
+      </select>
+      <div class="client-audience-pill" id="clientAudiencePill">
+        <span class="pill-dot"></span>
+        <span class="pill-label">Audience</span>
+        <span class="pill-value" id="clientAudienceValue"></span>
+      </div>
+    </div>
+  </div>
+
   <!-- Column config -->
   <div class="config-card">
     <div class="config-card-header">
@@ -392,7 +481,7 @@
   <div class="table-section" id="tableSection">
     <div class="table-toolbar">
       <div class="info">
-        Showing <strong id="rowCount">0</strong> rows ·
+        Showing <strong id="rowCount">0</strong> of <strong id="totalRowCount">0</strong> rows ·
         <strong id="colCount">0</strong> columns extracted
       </div>
       <div class="export-btns">
@@ -444,10 +533,77 @@
     }
   };
 
-  let activePreset = 'mint';
-  let targetColumns = [];
-  let extractedData = [];
-  let matchedHeaders = [];
+  /* ── Client audiences ─────────────────────────── */
+  const CLIENT_AUDIENCES = [
+    { client: "Ascend Wellness",      audience: "[MINT] HBOT Testing" },
+    { client: "GastroDoxs",           audience: "[MINT] Cities | Broad" },
+    { client: "Jason Lucchesi",       audience: "[MINT] Creative RE Investing | 30 - 50" },
+    { client: "nerdflo",              audience: "[MINT] Book Discussion Club" },
+    { client: "Sandra Coan",          audience: "Photographer > Cameras | F 30 - 55" },
+    { client: "The Elite Competitor", audience: "Test Audience" },
+  ];
+
+  let activePreset    = 'mint';
+  let targetColumns   = [];
+  let allExtractedData = [];   // full unfiltered set
+  let extractedData   = [];    // currently displayed (may be filtered)
+  let matchedHeaders  = [];
+  let lastMissingCols = [];    // remember for re-render after filter change
+
+  /* ── Build client dropdown ────────────────────── */
+  function buildClientDropdown() {
+    const sel = document.getElementById('clientSelect');
+    CLIENT_AUDIENCES.forEach(({ client, audience }) => {
+      const opt = document.createElement('option');
+      opt.value = audience;
+      opt.textContent = client;
+      opt.dataset.client = client;
+      sel.appendChild(opt);
+    });
+  }
+
+  /* ── Apply client filter ──────────────────────── */
+  function applyClientFilter() {
+    const sel = document.getElementById('clientSelect');
+    const audience = sel.value;
+    const pill     = document.getElementById('clientAudiencePill');
+    const badge    = document.getElementById('filterActiveBadge');
+    const clearBtn = document.getElementById('clientClearBtn');
+
+    if (!audience) {
+      clearClientFilter();
+      return;
+    }
+
+    // Show audience pill
+    document.getElementById('clientAudienceValue').textContent = audience;
+    pill.classList.add('show');
+    badge.classList.add('show');
+    clearBtn.classList.add('show');
+
+    // Filter rows where Audience column contains the audience string
+    const audienceLower = audience.toLowerCase();
+    extractedData = allExtractedData.filter(row => {
+      const val = String(row['Audience'] ?? row[
+        Object.keys(row).find(k => k.toLowerCase() === 'audience') ?? ''
+      ] ?? '').toLowerCase();
+      return val.includes(audienceLower);
+    });
+
+    renderTable(extractedData, matchedHeaders, lastMissingCols);
+  }
+
+  /* ── Clear client filter ──────────────────────── */
+  function clearClientFilter() {
+    document.getElementById('clientSelect').value = '';
+    document.getElementById('clientAudiencePill').classList.remove('show');
+    document.getElementById('filterActiveBadge').classList.remove('show');
+    document.getElementById('clientClearBtn').classList.remove('show');
+    extractedData = [...allExtractedData];
+    if (allExtractedData.length) {
+      renderTable(extractedData, matchedHeaders, lastMissingCols);
+    }
+  }
 
   /* ── Init pill previews on preset cards ──────── */
   function buildPresetPills() {
@@ -592,15 +748,27 @@
     if (!anyMatched) return;
 
     // Always use ALL target columns — missing ones get empty values
-    matchedHeaders = [...targetColumns];
+    matchedHeaders  = [...targetColumns];
+    lastMissingCols = [...missing];
 
-    extractedData = rows.map(row => {
+    allExtractedData = rows.map(row => {
       const out = {};
       targetColumns.forEach(col => {
         out[col] = headerMap[col] ? (row[headerMap[col]] ?? '') : '';
       });
       return out;
     });
+
+    // Re-apply client filter if one is active
+    const activeAudience = document.getElementById('clientSelect').value;
+    if (activeAudience) {
+      extractedData = allExtractedData.filter(row => {
+        const val = String(row['Audience'] ?? '').toLowerCase();
+        return val.includes(activeAudience.toLowerCase());
+      });
+    } else {
+      extractedData = [...allExtractedData];
+    }
 
     renderTable(extractedData, targetColumns, missing);
   }
@@ -610,6 +778,7 @@
     const missingSet = new Set(missingCols.map(c => c.toLowerCase()));
 
     document.getElementById('rowCount').textContent = data.length;
+    document.getElementById('totalRowCount').textContent = allExtractedData.length;
     document.getElementById('colCount').textContent = cols.length;
 
     document.getElementById('resultHead').innerHTML =
@@ -633,11 +802,18 @@
   }
 
   /* ── Export ───────────────────────────────────── */
+  function exportFilename(ext) {
+    const preset = PRESETS[activePreset].label.toLowerCase();
+    const sel = document.getElementById('clientSelect');
+    const clientName = sel.options[sel.selectedIndex]?.dataset?.client;
+    const suffix = clientName ? `_${clientName.replace(/\s+/g, '_').toLowerCase()}` : '';
+    return `fb_ads_${preset}${suffix}.${ext}`;
+  }
+
   function exportCSV() {
     if (!extractedData.length) return;
     const csv = Papa.unparse({ fields: matchedHeaders, data: extractedData.map(r => matchedHeaders.map(c => r[c])) });
-    const preset = PRESETS[activePreset].label.toLowerCase();
-    download(csv, `fb_ads_${preset}.csv`, 'text/csv');
+    download(csv, exportFilename('csv'), 'text/csv');
   }
 
   function exportXLSX() {
@@ -646,8 +822,7 @@
     const ws = XLSX.utils.aoa_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Extracted');
-    const preset = PRESETS[activePreset].label.toLowerCase();
-    XLSX.writeFile(wb, `fb_ads_${preset}.xlsx`);
+    XLSX.writeFile(wb, exportFilename('xlsx'));
   }
 
   function download(content, filename, mime) {
@@ -675,6 +850,7 @@
 
   /* ── Boot ─────────────────────────────────────── */
   buildPresetPills();
+  buildClientDropdown();
   applyPreset('mint');   // default to Mint on load
 </script>
 </body>
