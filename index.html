@@ -214,6 +214,9 @@
     .btn-secondary:hover { background: #d8dadf; }
     .btn-success   { background: #42b883; color: #fff; }
     .btn-success:hover   { background: #369f72; }
+    .btn-copy      { background: #f0f2f5; color: #1c1e21; border: 1.5px solid #d8dadf; }
+    .btn-copy:hover      { background: #e4e6eb; }
+    .btn-copy.copied     { background: #42b883; color: #fff; border-color: #42b883; }
 
     /* ── Status bar ─────────────────────── */
     .status-bar {
@@ -295,6 +298,19 @@
       letter-spacing: .02em;
     }
     .missing-col { background: #fafafa; }
+
+    /* ── No-match bar ────────────────────── */
+    .no-match-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #fff3cd; border-bottom: 1px solid #ffc107;
+      padding: 10px 20px; font-size: .85rem; color: #856404; gap: 12px;
+    }
+    .no-match-bar button {
+      background: none; border: 1px solid #ffc107; border-radius: 6px;
+      padding: 3px 10px; font-size: .8rem; font-weight: 600;
+      color: #856404; cursor: pointer; white-space: nowrap;
+    }
+    .no-match-bar button:hover { background: #ffc107; color: #fff; }
 
     /* ── Client filter card ──────────────── */
     .client-card {
@@ -443,9 +459,10 @@
       <button class="client-clear-btn" id="clientClearBtn" onclick="clearClientFilter()">✕ Show all</button>
     </div>
     <div class="client-row">
-      <select class="client-select" id="clientSelect" onchange="applyClientFilter()">
-        <option value="">— Select a client to filter —</option>
+      <select class="client-select" id="clientSelect" onchange="previewClientAudience()">
+        <option value="">— Select a client —</option>
       </select>
+      <button class="btn btn-primary" onclick="applyClientFilter()">Apply</button>
       <div class="client-audience-pill" id="clientAudiencePill">
         <span class="pill-dot"></span>
         <span class="pill-label">Audience</span>
@@ -485,9 +502,15 @@
         <strong id="colCount">0</strong> columns extracted
       </div>
       <div class="export-btns">
+        <button class="btn btn-copy" id="copyBtn" onclick="copyRows()">📋 Copy Rows</button>
         <button class="btn btn-success" onclick="exportCSV()">⬇ Export CSV</button>
         <button class="btn btn-primary" onclick="exportXLSX()">⬇ Export XLSX</button>
       </div>
+    </div>
+    <!-- No-match notice (shown when filter finds 0 rows → audience auto-filled) -->
+    <div class="no-match-bar" id="noMatchBar" style="display:none">
+      <span id="noMatchMsg"></span>
+      <button onclick="clearClientFilter()">Clear</button>
     </div>
     <div class="table-wrap">
       <table>
@@ -543,12 +566,16 @@
     { client: "The Elite Competitor", audience: "Test Audience" },
   ];
 
-  let activePreset    = 'mint';
-  let targetColumns   = [];
-  let allExtractedData = [];   // full unfiltered set
-  let extractedData   = [];    // currently displayed (may be filtered)
-  let matchedHeaders  = [];
-  let lastMissingCols = [];    // remember for re-render after filter change
+  let activePreset        = 'mint';
+  let targetColumns       = [];
+  let allExtractedData    = [];   // full unfiltered set (may be mutated by fill)
+  let originalData        = [];   // pristine copy straight from file (never mutated)
+  let extractedData       = [];   // currently displayed (may be filtered)
+  let matchedHeaders      = [];
+  let lastMissingCols     = [];   // remember for re-render after filter change
+  let originalMissingCols = [];   // pristine missing cols from file
+  let rawRows             = [];   // original parsed rows from file (never mutated)
+  let rawHeaders          = [];   // original headers from file
 
   /* ── Build client dropdown ────────────────────── */
   function buildClientDropdown() {
@@ -562,33 +589,72 @@
     });
   }
 
+  /* ── Preview audience pill on dropdown change ─── */
+  function previewClientAudience() {
+    const sel      = document.getElementById('clientSelect');
+    const audience = sel.value;
+    const pill     = document.getElementById('clientAudiencePill');
+
+    if (!audience) {
+      pill.classList.remove('show');
+      document.getElementById('clientAudienceValue').textContent = '';
+      return;
+    }
+
+    document.getElementById('clientAudienceValue').textContent = audience;
+    pill.classList.add('show');
+  }
+
   /* ── Apply client filter ──────────────────────── */
   function applyClientFilter() {
-    const sel = document.getElementById('clientSelect');
+    const sel      = document.getElementById('clientSelect');
     const audience = sel.value;
     const pill     = document.getElementById('clientAudiencePill');
     const badge    = document.getElementById('filterActiveBadge');
     const clearBtn = document.getElementById('clientClearBtn');
+    const noMatch  = document.getElementById('noMatchBar');
+    const noMatchMsg = document.getElementById('noMatchMsg');
 
     if (!audience) {
       clearClientFilter();
       return;
     }
 
-    // Show audience pill
+    // Show audience pill + badges
     document.getElementById('clientAudienceValue').textContent = audience;
     pill.classList.add('show');
     badge.classList.add('show');
     clearBtn.classList.add('show');
 
-    // Filter rows where Audience column contains the audience string
+    // Guard: no file loaded yet — just show the pill, don't touch the table
+    if (!allExtractedData.length) return;
+
+    // Find the Audience key in the row (case-insensitive)
+    const audienceKey = matchedHeaders.find(h => h.toLowerCase() === 'audience') ?? 'Audience';
     const audienceLower = audience.toLowerCase();
-    extractedData = allExtractedData.filter(row => {
-      const val = String(row['Audience'] ?? row[
-        Object.keys(row).find(k => k.toLowerCase() === 'audience') ?? ''
-      ] ?? '').toLowerCase();
-      return val.includes(audienceLower);
-    });
+
+    // Filter rows where Audience column matches the audience string
+    const filtered = allExtractedData.filter(row =>
+      String(row[audienceKey] ?? '').toLowerCase().includes(audienceLower)
+    );
+
+    if (filtered.length === 0) {
+      // No matches — fill Audience column with the selected client audience for ALL rows
+      allExtractedData = allExtractedData.map(row => ({
+        ...row,
+        [audienceKey]: audience
+      }));
+      extractedData = [...allExtractedData];
+
+      // Remove "Audience" from missing cols since it's now filled
+      lastMissingCols = lastMissingCols.filter(c => c.toLowerCase() !== 'audience');
+
+      noMatchMsg.textContent = `✏ Audience column was empty — filled with "${audience}" for all ${extractedData.length} rows.`;
+      noMatch.style.display = 'flex';
+    } else {
+      noMatch.style.display = 'none';
+      extractedData = filtered;
+    }
 
     renderTable(extractedData, matchedHeaders, lastMissingCols);
   }
@@ -599,7 +665,13 @@
     document.getElementById('clientAudiencePill').classList.remove('show');
     document.getElementById('filterActiveBadge').classList.remove('show');
     document.getElementById('clientClearBtn').classList.remove('show');
-    extractedData = [...allExtractedData];
+    document.getElementById('noMatchBar').style.display = 'none';
+
+    // Restore pristine data (undo any audience fill)
+    allExtractedData = originalData.map(r => ({ ...r }));
+    lastMissingCols  = [...originalMissingCols];
+    extractedData    = [...allExtractedData];
+
     if (allExtractedData.length) {
       renderTable(extractedData, matchedHeaders, lastMissingCols);
     }
@@ -631,7 +703,14 @@
     label.className = `active-preset-label ${PRESETS[key].tagClass}`;
 
     renderColumns();
-    hideResults();
+
+    // If a file is already loaded, re-extract with the new column set instead of clearing
+    if (rawRows.length) {
+      clearClientFilter();   // reset any active audience filter first
+      handleRows(rawRows, rawHeaders);
+    } else {
+      hideResults();
+    }
   }
 
   function resetToPreset() {
@@ -710,15 +789,17 @@
 
   function parseCSV(text) {
     const result = Papa.parse(text, { header: true, skipEmptyLines: true });
-    handleRows(result.data, result.meta.fields);
+    rawRows    = result.data;
+    rawHeaders = result.meta.fields ?? [];
+    handleRows(rawRows, rawHeaders);
   }
 
   function parseXLSX(buffer) {
     const wb = XLSX.read(buffer, { type: 'array' });
     const ws = wb.Sheets[wb.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
-    const headers = rows.length ? Object.keys(rows[0]) : [];
-    handleRows(rows, headers);
+    rawRows    = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    rawHeaders = rawRows.length ? Object.keys(rawRows[0]) : [];
+    handleRows(rawRows, rawHeaders);
   }
 
   /* ── Core extraction ──────────────────────────── */
@@ -748,8 +829,9 @@
     if (!anyMatched) return;
 
     // Always use ALL target columns — missing ones get empty values
-    matchedHeaders  = [...targetColumns];
-    lastMissingCols = [...missing];
+    matchedHeaders       = [...targetColumns];
+    lastMissingCols      = [...missing];
+    originalMissingCols  = [...missing];
 
     allExtractedData = rows.map(row => {
       const out = {};
@@ -759,16 +841,11 @@
       return out;
     });
 
-    // Re-apply client filter if one is active
-    const activeAudience = document.getElementById('clientSelect').value;
-    if (activeAudience) {
-      extractedData = allExtractedData.filter(row => {
-        const val = String(row['Audience'] ?? '').toLowerCase();
-        return val.includes(activeAudience.toLowerCase());
-      });
-    } else {
-      extractedData = [...allExtractedData];
-    }
+    // Keep a pristine copy so Clear can fully restore
+    originalData = allExtractedData.map(r => ({ ...r }));
+
+    // Default: show all rows (client filter Apply button re-applies manually)
+    extractedData = [...allExtractedData];
 
     renderTable(extractedData, targetColumns, missing);
   }
@@ -825,6 +902,33 @@
     XLSX.writeFile(wb, exportFilename('xlsx'));
   }
 
+  function copyRows() {
+    if (!extractedData.length) return;
+    // Tab-separated values (no header) — pastes cleanly into Google Sheets / Excel
+    const tsv = extractedData.map(row =>
+      matchedHeaders.map(c => {
+        const val = String(row[c] ?? '');
+        // Wrap in quotes if value contains tabs, newlines, or quotes
+        if (val.includes('\t') || val.includes('\n') || val.includes('"')) {
+          return '"' + val.replace(/"/g, '""') + '"';
+        }
+        return val;
+      }).join('\t')
+    ).join('\n');
+
+    navigator.clipboard.writeText(tsv).then(() => {
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = '✓ Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = '📋 Copy Rows';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      alert('Copy failed — please use Export CSV instead.');
+    });
+  }
+
   function download(content, filename, mime) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -841,6 +945,7 @@
   function hideResults() {
     document.getElementById('tableSection').classList.remove('show');
     document.getElementById('missingAlert').classList.remove('show');
+    document.getElementById('noMatchBar').style.display = 'none';
   }
   function escHtml(str) {
     return String(str)
